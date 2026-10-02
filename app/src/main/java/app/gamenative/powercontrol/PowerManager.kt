@@ -169,7 +169,7 @@ object PowerManager {
             startPowerControl()
         }
 
-        if (currentProfile.enableAdaptiveFpsCap) {
+        if (currentProfile.adaptiveFpsCapEnabled) {
             AdaptiveFpsCapController.start(containerDir, tunerLogDirectory())
         }
 
@@ -262,7 +262,11 @@ object PowerManager {
     fun stopPowerControl() {
         stopAutoTuning()
         FanController.stop()
-        driver.stop()
+        if (::driver.isInitialized) {
+            driver.stop()
+        } else {
+            Timber.tag("PowerManager").w("Driver not initialized, skipping stop")
+        }
     }
 
     /**
@@ -304,7 +308,7 @@ object PowerManager {
         if (!isGameStarted) return
         driver.start()
         applyCurrentProfile()
-        if (currentProfile.enableAdaptiveFpsCap) {
+        if (currentProfile.adaptiveFpsCapEnabled) {
             AdaptiveFpsCapController.start(containerDir, tunerLogDirectory())
         }
         PerformanceMetricsCollector.resume()
@@ -550,12 +554,10 @@ object PowerManager {
             stopAutoTuning()
         }
 
-        if (previousProfile.enableAdaptiveFpsCap != profile.enableAdaptiveFpsCap) {
-            if (profile.enableAdaptiveFpsCap) {
-                AdaptiveFpsCapController.start(containerDir, tunerLogDirectory())
-            } else {
-                AdaptiveFpsCapController.stop()
-            }
+        if (profile.adaptiveFpsCapEnabled) {
+            AdaptiveFpsCapController.start(containerDir, tunerLogDirectory())
+        } else {
+            AdaptiveFpsCapController.stop()
         }
 
         if (isGameStarted) {
@@ -676,7 +678,7 @@ object PowerManager {
                 enablePowerControl = currentProfile.enablePowerControl,
                 enableAutoTuning = currentProfile.enableAutoTuning,
                 enablePerClusterTuning = currentProfile.enablePerClusterTuning,
-                enableAdaptiveFpsCap = currentProfile.enableAdaptiveFpsCap,
+                adaptiveFpsCapEnabled = currentProfile.adaptiveFpsCapEnabled,
                 enableFanControl = currentProfile.enableFanControl,
                 enableGamePinning = currentProfile.enableGamePinning,
                 tuningStrategy = currentProfile.tuningStrategy
@@ -1243,12 +1245,14 @@ object PowerManager {
                         Timber.tag("PowerManager").d(
                             "$processName has not started yet, pin attempt $attempt of $maxRetries ($reason)"
                         )
-                    } else if (applied && verifyGameAffinity(pid, gameCores, "PowerManager")) {
+                    } else {
+                        if (!applied) applyAffinity(processName, pid, gameCores)
+                        val verified = verifyGameAffinity(pid, gameCores, "PowerManager")
                         pinnedGameProcessName = processName
                         pinnedGamePid = pid
                         pinnedGameCores = gameCores
                         Timber.tag("PowerManager").i(
-                            "Pinned $processName (PID: $pid) to CPUs ${gameCores.joinToString()} after $attempt attempts ($reason)"
+                            "Pinned $processName (PID: $pid) to CPUs ${gameCores.joinToString()} after $attempt attempts, verified=$verified ($reason)"
                         )
                         return@Thread
                     }
@@ -1314,12 +1318,9 @@ object PowerManager {
         if (!processName.endsWith(".exe", ignoreCase = true)) {
             return pserver.getProcessId(processName)
         }
+        val exe = Regex("""(^|[\\/ "])""" + Regex.escape(processName) + """("|\s|$)""", RegexOption.IGNORE_CASE)
         return pserver.findRunningProcesses(processName).find {
-            !it.second.contains("winhandler.exe") &&
-                (
-                    it.second.endsWith(processName, ignoreCase = true) ||
-                        it.second.startsWith("A:\\$processName", ignoreCase = true)
-                    )
+            !it.second.contains("winhandler.exe") && exe.containsMatchIn(it.second)
         }?.first
     }
 
