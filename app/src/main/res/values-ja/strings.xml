@@ -178,9 +178,16 @@
     <string name="directplay">DirectPlay</string>
     <string name="directshow">DirectShow</string>
     <string name="directx">DirectX</string>
+    <string name="vcrun2005">Visual C++ 2005</string>
+    <string name="vcrun2008">Visual C++ 2008</string>
     <string name="vcrun2010">Visual C++ 2010</string>
+    <string name="vcrun2012">Visual C++ 2012</string>
+    <string name="vcrun2013">Visual C++ 2013</string>
+    <string name="vcrun2022">Visual C++ 2015-2022</string>
+    <string name="xaudio">XAudio</string>
     <string name="wmdecoder">Windows メディア デコーダ</string>
     <string name="opengl">OpenGL</string>
+    <string name="physx">PhysX</string>
     <string name="dxvk_version">DXVKバージョン</string>
     <string name="run">走る</string>
     <string name="edit">編集</string>
@@ -737,6 +744,9 @@
     <string name="launch_steam_client_beta">Steam クライアントを起動する</string>
     <string name="launch_steam_client_description">Headless を推奨\nEA、Rockstar、Ubisoft などのランチャーに必要\nマルチプレイを有効にし、DRM とコントローラーの問題を修正</string>
     <string name="steam_starting">Steam を起動中…</string>
+    <string name="steam_logging_in">Steam にログイン中…</string>
+    <string name="steam_connecting">Steam サーバーに接続中… 低速なネットワークでは 1 分ほどかかることがあります</string>
+    <string name="steam_retrying_login">Steam のログインを再試行中…</string>
     <string name="launch_bionic_steam">実験的な Bionic Steam を有効にする</string>
     <string name="launch_bionic_steam_description">オンライン プレイが可能になり、互換性が向上します\n常に機能するとは限りません\nこれを試す前にセーブデータをバックアップしてください</string>
     <string name="steam_offline_mode">Steam オフラインモード</string>

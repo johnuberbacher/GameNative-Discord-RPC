@@ -229,9 +229,16 @@
     <string name="directplay">DirectPlay</string>
     <string name="directshow">DirectShow</string>
     <string name="directx">DirectX</string>
+    <string name="vcrun2005">Visual C++ 2005</string>
+    <string name="vcrun2008">Visual C++ 2008</string>
     <string name="vcrun2010">Visual C++ 2010</string>
+    <string name="vcrun2012">Visual C++ 2012</string>
+    <string name="vcrun2013">Visual C++ 2013</string>
+    <string name="vcrun2022">Visual C++ 2015-2022</string>
+    <string name="xaudio">XAudio</string>
     <string name="wmdecoder">Windows Media Decoder</string>
     <string name="opengl">OpenGL</string>
+    <string name="physx">PhysX</string>
     <string name="dxvk_version">Wersja DXVK</string>
     <string name="run">Uruchom</string>
     <string name="edit">Edytuj</string>
@@ -745,6 +752,9 @@
     <string name="achievement_position_bottom_right">Prawy dolny</string>
     <string name="launch_steam_client_description">Zalecany tryb Headless\nWymagany dla EA, Rockstar, Ubisoft i innych launcherów\nWłącza tryb wieloosobowy i naprawia problemy z DRM i kontrolerem</string>
     <string name="steam_starting">Uruchamianie Steam…</string>
+    <string name="steam_logging_in">Logowanie do Steam…</string>
+    <string name="steam_connecting">Łączenie z serwerami Steam… w wolnej sieci może to potrwać minutę</string>
+    <string name="steam_retrying_login">Ponawianie logowania do Steam…</string>
     <string name="launch_bionic_steam">Włącz eksperymentalny Bionic Steam</string>
     <string name="allow_steam_updates">Zezwól na aktualizacje Steam</string>
     <string name="allow_steam_updates_description">Aktualizuje Steam do najnowszej wersji. Znacząco zmniejsza wydajność.</string>

@@ -29,7 +29,7 @@ import java.util.Locale
 import timber.log.Timber
 
 // Bumping re-parses the whole SteamApp row from PICS on next login and also triggers the root-override cloud requery.
-const val CURRENT_UFS_PARSE_VERSION = 7
+const val CURRENT_UFS_PARSE_VERSION = 8
 
 /**
  * Extension functions relating to [KeyValue] as the receiver type.
@@ -139,7 +139,9 @@ fun KeyValue.generateSteamApp(): SteamApp {
         dlcAvailableOnStore = this["common"]["extended"]["dlcavailableonstore"].asBoolean(),
         optionalDlc = this["common"]["extended"]["optionaldlc"].asBoolean(),
         gameDir = this["common"]["extended"]["gamedir"].value.orEmpty(),
-        installScript = this["common"]["extended"]["installscript"].value.orEmpty(),
+        installScript = listOf(this["config"], this["extended"], this["common"]["extended"])
+            .firstNotNullOfOrNull { it["installscript"].value?.trim()?.takeIf { name -> name.isNotEmpty() } }
+            .orEmpty(),
         noServers = this["common"]["extended"]["noservers"].asBoolean(),
         order = this["common"]["extended"]["order"].asBoolean(),
         primaryCache = this["common"]["extended"]["primarycache"].asInteger(),
@@ -180,6 +182,7 @@ fun KeyValue.generateSteamApp(): SteamApp {
                     configOS = OS.from(it["config"]["oslist"].value),
                     configArch = OSArch.from(it["config"]["osarch"].value),
                     arguments = it["arguments"].value.orEmpty(),
+                    option = it.name?.toIntOrNull() ?: -1,
                 )
             },
             steamControllerTemplateIndex = this["config"]["steamcontrollertemplateindex"].asInteger(),

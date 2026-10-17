@@ -150,9 +150,16 @@
     <string name="directplay">DirectPlay</string>
     <string name="directshow">DirectShow</string>
     <string name="directx">DirectX</string>
+    <string name="vcrun2005">Visual C++ 2005</string>
+    <string name="vcrun2008">Visual C++ 2008</string>
     <string name="vcrun2010">Visual C++ 2010</string>
+    <string name="vcrun2012">Visual C++ 2012</string>
+    <string name="vcrun2013">Visual C++ 2013</string>
+    <string name="vcrun2022">Visual C++ 2015-2022</string>
+    <string name="xaudio">XAudio</string>
     <string name="wmdecoder">Windows Media Decoder</string>
     <string name="opengl">OpenGL</string>
+    <string name="physx">PhysX</string>
     <string name="dxvk_version">DXVK-version</string>
     <string name="run">Kør</string>
     <string name="edit">Redigér</string>
@@ -565,6 +572,9 @@
     <string name="achievement_position_bottom_right">Nederst til højre</string>
     <string name="launch_steam_client_description">Headless anbefales\nPåkrævet til EA, Rockstar, Ubisoft og andre launchere\nAktiverer multiplayer og løser DRM- og controllerproblemer</string>
     <string name="steam_starting">Starter Steam…</string>
+    <string name="steam_logging_in">Logger ind på Steam…</string>
+    <string name="steam_connecting">Forbinder til Steam-servere… dette kan tage et minut på et langsomt netværk</string>
+    <string name="steam_retrying_login">Prøver Steam-login igen…</string>
     <string name="launch_bionic_steam">Aktivér eksperimentel Bionic Steam</string>
     <string name="allow_steam_updates">Tillad Steam-opdateringer</string>
     <string name="allow_steam_updates_description">Opdaterer Steam til nyeste version. Reducerer ydelsen markant.</string>

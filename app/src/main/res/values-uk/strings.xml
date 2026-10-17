@@ -216,9 +216,16 @@
     <string name="directplay">DirectPlay</string>
     <string name="directshow">DirectShow</string>
     <string name="directx">DirectX</string>
+    <string name="vcrun2005">Visual C++ 2005</string>
+    <string name="vcrun2008">Visual C++ 2008</string>
     <string name="vcrun2010">Visual C++ 2010</string>
+    <string name="vcrun2012">Visual C++ 2012</string>
+    <string name="vcrun2013">Visual C++ 2013</string>
+    <string name="vcrun2022">Visual C++ 2015-2022</string>
+    <string name="xaudio">XAudio</string>
     <string name="wmdecoder">Декодер Windows Media</string>
     <string name="opengl">OpenGL</string>
+    <string name="physx">PhysX</string>
     <string name="dxvk_version">Версія DXVK</string>
     <string name="run">Запустити</string>
     <string name="edit">Змінити</string>
@@ -731,6 +738,9 @@
     <string name="achievement_position_bottom_right">Правий нижній</string>
     <string name="launch_steam_client_description">Рекомендовано Headless\nПотрібно для EA, Rockstar, Ubisoft та інших лаунчерів\nВмикає мультиплеєр і виправляє проблеми з DRM та контролером</string>
     <string name="steam_starting">Запуск Steam…</string>
+    <string name="steam_logging_in">Вхід у Steam…</string>
+    <string name="steam_connecting">Підключення до серверів Steam… у повільній мережі це може зайняти хвилину</string>
+    <string name="steam_retrying_login">Повторна спроба входу в Steam…</string>
     <string name="launch_bionic_steam">Увімкнути експериментальний Bionic Steam</string>
     <string name="allow_steam_updates">Дозволити оновлення клієнту Steam</string>
     <string name="allow_steam_updates_description">Оновлює клієнт Steam до останньої версії. Значно зменшує продуктивність.</string>

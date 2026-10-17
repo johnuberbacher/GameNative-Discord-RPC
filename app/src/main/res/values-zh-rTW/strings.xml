@@ -219,9 +219,16 @@
     <string name="directplay">DirectPlay</string>
     <string name="directshow">DirectShow</string>
     <string name="directx">DirectX</string>
+    <string name="vcrun2005">Visual C++ 2005</string>
+    <string name="vcrun2008">Visual C++ 2008</string>
     <string name="vcrun2010">Visual C++ 2010</string>
+    <string name="vcrun2012">Visual C++ 2012</string>
+    <string name="vcrun2013">Visual C++ 2013</string>
+    <string name="vcrun2022">Visual C++ 2015-2022</string>
+    <string name="xaudio">XAudio</string>
     <string name="wmdecoder">Windows Media Decoder</string>
     <string name="opengl">OpenGL</string>
+    <string name="physx">PhysX</string>
     <string name="dxvk_version">DXVK 版本</string>
     <string name="run">執行</string>
     <string name="edit">編輯</string>
@@ -725,6 +732,9 @@
     <string name="achievement_position_bottom_right">右下</string>
     <string name="launch_steam_client_description">建議使用 Headless\nEA、Rockstar、Ubisoft 等啟動器必需\n啟用多人遊戲並修復 DRM 和控制器問題</string>
     <string name="steam_starting">正在啟動 Steam…</string>
+    <string name="steam_logging_in">正在登入 Steam…</string>
+    <string name="steam_connecting">正在連線至 Steam 伺服器… 網路較慢時可能需要一分鐘</string>
+    <string name="steam_retrying_login">正在重試登入 Steam…</string>
     <string name="launch_bionic_steam">啟用實驗性 Bionic Steam</string>
     <string name="allow_steam_updates">允許 Steam 更新</string>
     <string name="allow_steam_updates_description">將 Steam 更新至最新版本, 會顯著降低效能</string>
