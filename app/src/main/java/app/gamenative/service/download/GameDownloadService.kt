@@ -1,11 +1,14 @@
 package app.gamenative.service.download
 
+import app.gamenative.service.store.StoreGames
 import app.gamenative.data.DepotInfo
+import app.gamenative.service.PicsAppInfo.resolveAppKeyValues
 import app.gamenative.R
 import app.gamenative.data.DownloadInfo
 import app.gamenative.data.SteamApp
 import app.gamenative.service.SteamService
 import app.gamenative.utils.DepotManifestFiles
+import app.gamenative.utils.DownloadSpeedConfig
 import app.gamenative.utils.LocaleHelper
 import app.gamenative.utils.SteamUtils
 import app.gamenative.utils.generateSteamApp
@@ -23,6 +26,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import timber.log.Timber
@@ -61,6 +65,8 @@ object GameDownloadService {
     private const val TAG = "GameDownloadService"
 
     private const val CDN_AUTH_TOKEN_TIMEOUT_MS = 30_000L
+
+    private const val CM_REQUEST_TIMEOUT_MS = 30_000L
 
     /** Thrown when a native download run finishes with `success = false` (not a cancel). */
     class DownloadFailedException(message: String) : Exception(message)
@@ -256,6 +262,46 @@ object GameDownloadService {
         )
     }
 
+    /**
+     * Downloads every depot with a public manifest of [appId], an app outside the library such as
+     * a Steam tool, into [installDir] with the signed-in session, after asking for its free license.
+     * Throws when a depot could not be downloaded.
+     */
+    suspend fun downloadSteamTool(appId: Int, installDir: String, onProgress: (Float) -> Unit) = coroutineScope {
+        val steamApps = SteamService.instance?.steamClient?.getHandler(SteamApps::class.java)
+            ?: throw DownloadFailedException("Steam client not available")
+        withTimeoutOrNull(CM_REQUEST_TIMEOUT_MS) { SteamService.requestFreeLicense(appId) }
+        val app = withTimeoutOrNull(CM_REQUEST_TIMEOUT_MS) { fetchAppInfoLive(steamApps, appId, withAccessToken = true) }
+            ?: throw DownloadFailedException("no app info for $appId")
+        val depots = app.depots.filterValues { it.manifests["public"] != null }
+        if (depots.isEmpty()) throw DownloadFailedException("app $appId has no depot with a public manifest")
+        val depotIdToIndex = depots.keys.mapIndexed { index, depotId -> depotId to index }.toMap()
+        val info = DownloadInfo(jobCount = depots.size, gameId = appId, downloadingAppIds = CopyOnWriteArrayList(listOf(appId)))
+        depots.forEach { (depotId, depot) ->
+            info.setWeight(depotIdToIndex.getValue(depotId), depot.manifests.getValue("public").size.coerceAtLeast(1L))
+        }
+        info.addProgressListener(onProgress)
+        val speedConfig = DownloadSpeedConfig()
+        val outcome = downloadSteamApp(
+            appId = appId,
+            selectedDepots = depots,
+            branch = "public",
+            branchPassword = null,
+            installDir = installDir,
+            mode = SteamDownloadMode.INSTALL,
+            installedGids = emptyMap(),
+            depotIdToIndex = depotIdToIndex,
+            downloadInfo = info,
+            maxWorkers = speedConfig.maxDownloads,
+            processWorkers = speedConfig.maxDecompress,
+            parentScope = this,
+        )
+        if (outcome.unavailableDepotIds.isNotEmpty()) {
+            throw DownloadFailedException("app $appId depots ${outcome.unavailableDepotIds} unavailable")
+        }
+        Timber.tag(TAG).i("Steam tool $appId downloaded to $installDir (depots ${depots.keys})")
+    }
+
     private suspend fun runNativeSteamDownload(
         plan: String,
         appId: Int,
@@ -335,14 +381,16 @@ object GameDownloadService {
             }
 
             override fun refreshManifestRequestCode(depotId: Int, manifestId: Long): Long {
-                // Manifest request codes are app-scoped like depot keys: use the
-                // depot's owning app (DLC depots fail under the parent app id).
+                // Same app question as the initial resolve: the owning app first, then the app
+                // being downloaded (a content app's depot has no branch of its own).
                 val owningAppId = depotIdToOwningAppId[depotId] ?: appId
                 return try {
                     kotlinx.coroutines.runBlocking {
-                        fetchManifestRequestCode(
-                            steamContent, depotId, owningAppId, manifestId, branch, this,
-                        )
+                        // 0 = "nothing better to offer": a failed lookup is not a code, and the
+                        // engine reads 0 as "keep the current one and try a host token".
+                        requestManifestCode(
+                            steamContent, depotId, manifestId, branch, owningAppId, appId, this,
+                        ) ?: 0L
                     }
                 } catch (e: Exception) {
                     Timber.tag(TAG).w(e, "refreshManifestRequestCode failed for depot $depotId")
@@ -475,6 +523,65 @@ object GameDownloadService {
         return out
     }
 
+    /**
+     * A manifest request code is issued for (app, depot, manifest, branch), and the app to ask with
+     * is not always the depot's owner:
+     *
+     * - a DLC or shared depot needs its OWN app (its own branch section is where the gid lives);
+     * - a depot listed under the app being downloaded but owned by a content app (BioShock
+     *   Remastered's 1523211, `depotfromapp=1523210`) gets its key from the owner but its CODE from
+     *   the app whose branch it was resolved from — content apps have no public branch, so asking
+     *   there yields 0.
+     *
+     * A zero code is not harmless: the CDN answers 401 to every host, which surfaces as an auth
+     * failure and a storm of pointless `getCDNAuthToken` calls. Try the owning app first (keys need
+     * it), then the app being downloaded, and say which one answered.
+     *
+     * The three outcomes are NOT interchangeable:
+     *
+     * - a nonzero code — use it, without asking the remaining apps (each lookup is a Steam round
+     *   trip on the critical path of every depot resolution);
+     * - 0, answered by Steam for EVERY app asked — the depot really has no code for this build, so
+     *   the depot is skipped and the reason is logged (every host would answer 401 otherwise);
+     * - null, at least one request failed and no app produced a code — a transient error is not
+     *   evidence of anything, and skipping is the outcome this path exists to avoid. The depot is
+     *   still tried, without a code: a manifest already on disk needs none, and if the CDN does
+     *   need one the depot fails with the real error instead of quietly dropping out of the install.
+     */
+    private suspend fun requestManifestCode(
+        steamContent: SteamContent,
+        depotId: Int,
+        manifestId: Long,
+        branch: String,
+        owningAppId: Int,
+        appId: Int,
+        parentScope: CoroutineScope,
+    ): Long? {
+        val candidates = if (owningAppId != appId) listOf(owningAppId, appId) else listOf(appId)
+        val resolved = firstManifestRequestCode(candidates) { candidate ->
+            fetchManifestRequestCode(
+                steamContent, depotId, candidate, manifestId, branch, parentScope,
+            )
+        }
+        return when {
+            resolved.code == null -> {
+                Timber.tag(TAG).w(
+                    "Depot $depotId: could not ask for a manifest request code (apps $candidates) " +
+                        "— trying without one",
+                )
+                null
+            }
+            resolved.code != 0L -> {
+                Timber.tag(TAG).i("Depot $depotId: manifest request code from app ${resolved.from}")
+                resolved.code
+            }
+            else -> {
+                Timber.tag(TAG).w("Depot $depotId: no manifest request code (tried apps $candidates)")
+                0L
+            }
+        }
+    }
+
     private suspend fun fetchManifestRequestCode(
         steamContent: SteamContent,
         depotId: Int,
@@ -482,7 +589,7 @@ object GameDownloadService {
         manifestId: Long,
         branch: String,
         parentScope: CoroutineScope,
-    ): Long {
+    ): Long? {
         return try {
             steamContent.getManifestRequestCode(
                 depotId = depotId,
@@ -493,8 +600,8 @@ object GameDownloadService {
                 parentScope = parentScope,
             ).await()
         } catch (e: Exception) {
-            Timber.tag(TAG).w(e, "getManifestRequestCode failed for depot $depotId")
-            0L
+            Timber.tag(TAG).w(e, "getManifestRequestCode failed for depot $depotId (app $appId)")
+            null
         }
     }
 
@@ -616,11 +723,22 @@ object GameDownloadService {
             )
         }
 
-        val requestCode = fetchManifestRequestCode(
-            steamContent, depotId, owningAppId, gid, branch, parentScope,
+        val requestCode = requestManifestCode(
+            steamContent, depotId, gid, branch, owningAppId, appId, parentScope,
         )
+        if (requestCode == 0L) {
+            // Without a code every CDN host answers 401, which the engine can only report as an
+            // auth failure — skip this depot with the real reason instead of failing the run.
+            return DepotResolution.Unavailable(
+                depotId,
+                "no manifest request code (apps tried: $owningAppId, $appId)",
+            )
+        }
         return DepotResolution.Resolved(
-            ResolvedDepot(depotId, gid, keyCallback.depotKey, requestCode),
+            // A failed lookup (`null`) is not a depot without a code: 0 asks the engine to try
+            // without a code segment. A cached manifest still opens; a CDN fetch that needs the
+            // code fails with the auth error instead of the depot silently missing from the install.
+            ResolvedDepot(depotId, gid, keyCallback.depotKey, requestCode ?: 0L),
         )
     }
 
@@ -700,16 +818,25 @@ object GameDownloadService {
         }
     }
 
-    /** One live PICS fetch for an app missing from the local DB (shared redist apps). */
+    /**
+     * One live PICS fetch for an app missing from the local DB (shared redist apps).
+     * [withAccessToken] asks for the app's access token first (Steam tools).
+     */
     private suspend fun fetchAppInfoLive(
         steamApps: SteamApps,
         appId: Int,
+        withAccessToken: Boolean = false,
     ): SteamApp? = try {
+        val request = if (withAccessToken) {
+            PICSRequest(id = appId, accessToken = steamApps.picsGetAccessTokens(appId).await().appTokens[appId] ?: 0L)
+        } else {
+            PICSRequest(id = appId)
+        }
         steamApps.picsGetProductInfo(
-            apps = listOf(PICSRequest(id = appId)),
+            apps = listOf(request),
             packages = emptyList(),
         ).await().results.firstOrNull()?.apps?.values?.firstOrNull()
-            ?.keyValues?.generateSteamApp()
+            ?.resolveAppKeyValues()?.generateSteamApp()?.copy(id = appId)
     } catch (e: Exception) {
         Timber.tag(TAG).w(e, "live PICS fetch failed for owning app $appId")
         null
@@ -803,6 +930,7 @@ object GameDownloadService {
         val dlcGameIds: List<Int>,
         val installPath: String?,
         val containerLanguage: String?,
+        val dlcOnly: Boolean = false,
     )
 
     @Volatile
@@ -851,6 +979,7 @@ object GameDownloadService {
         dlcGameIds: List<Int> = emptyList(),
         installPath: String? = null,
         containerLanguage: String? = null,
+        dlcOnly: Boolean = false,
     ) {
         val key = makeKey(gameSource, gameId)
 
@@ -872,7 +1001,8 @@ object GameDownloadService {
                 downloadInfo = downloadInfo,
                 dlcGameIds = dlcGameIds,
                 installPath = installPath,
-                containerLanguage = containerLanguage
+                containerLanguage = containerLanguage,
+                dlcOnly = dlcOnly,
             )
 
             // Add to the queue if it is not there
@@ -943,6 +1073,12 @@ object GameDownloadService {
         queueScope.launch { resumeNextDownload(context.applicationContext) }
     }
 
+    /** DLC ids and DLC-only flag remembered for a paused or queued download, lost when the app is killed. */
+    fun rememberedDlcSelection(gameSource: GameSource, gameId: String): Pair<List<Int>, Boolean>? =
+        synchronized(queueLock) {
+            registeredDownloads[makeKey(gameSource, gameId)]?.let { it.dlcGameIds to it.dlcOnly }
+        }
+
     /**
      * Remove download when pressing delete button
      * Should only be called by Each Service once (4 callees)
@@ -1012,10 +1148,12 @@ object GameDownloadService {
                     appId = nextEntry.gameId.toInt(),
                     dlcGameIds = nextEntry.dlcGameIds,
                     installPath = nextEntry.installPath!!,
-                    containerLanguage = nextEntry.containerLanguage!!
+                    containerLanguage = nextEntry.containerLanguage!!,
+                    dlcOnly = nextEntry.dlcOnly,
                 )
                 // Do Nothing for Custom Game
                 GameSource.CUSTOM_GAME -> {}
+                else -> nextEntry.gameId.toIntOrNull()?.let { StoreGames.download(context, it) }
             }
         }
     }
@@ -1025,4 +1163,44 @@ object GameDownloadService {
         val key = makeKey(gameSource, gameId)
         return registeredDownloads.contains(key) && currentDownloadingKey != key
     }
+}
+
+/**
+ * Combine what each candidate app answered for a manifest request code (null = the request failed).
+ *
+ * The first nonzero code wins, in candidate order. Otherwise 0 — "this depot has no code for this
+ * build", which makes the caller skip it — is only concluded when EVERY candidate answered 0. One
+ * request that failed leaves the answer null, and the caller must not treat that as a skip: a
+ * transient failure silently dropping a depot is the bug this path guards against. Kept pure so the
+ * cases stay covered without a Steam client.
+ */
+internal fun pickManifestRequestCode(answers: List<Pair<Int, Long?>>): Long? {
+    answers.firstOrNull { it.second != null && it.second != 0L }?.let { return it.second }
+    return if (answers.isNotEmpty() && answers.all { it.second == 0L }) 0L else null
+}
+
+/** A code, the app that issued it (null when there is none), and how the lookup ended. */
+internal data class ManifestRequestCode(val code: Long?, val from: Int?)
+
+/**
+ * Ask the candidate apps in order and stop at the first usable answer: a later candidate costs a
+ * Steam round trip on the critical path of every depot resolution and every mid-run refresh. A zero
+ * or a failed request is not final on its own, so the loop keeps going until a code appears or every
+ * candidate has answered; the verdict is then [pickManifestRequestCode]'s.
+ */
+internal suspend fun firstManifestRequestCode(
+    candidates: List<Int>,
+    lookup: suspend (Int) -> Long?,
+): ManifestRequestCode {
+    val answers = mutableListOf<Pair<Int, Long?>>()
+    for (candidate in candidates) {
+        answers += candidate to lookup(candidate)
+        val code = pickManifestRequestCode(answers)
+        if (code != null && code != 0L) {
+            return ManifestRequestCode(code, candidate)
+        }
+    }
+    // Reached only when no candidate issued a code: the answer is either a definitive 0 (every
+    // candidate said 0) or `null` (a request failed), and neither has an issuing app.
+    return ManifestRequestCode(pickManifestRequestCode(answers), null)
 }

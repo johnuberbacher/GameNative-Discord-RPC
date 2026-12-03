@@ -7,6 +7,7 @@ import app.gamenative.service.SteamService
 import app.gamenative.service.amazon.AmazonService
 import app.gamenative.service.epic.EpicService
 import app.gamenative.service.gog.GOGService
+import app.gamenative.service.store.StoreGames
 import app.gamenative.utils.ContainerUtils
 import java.util.concurrent.Executors
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -352,6 +353,9 @@ object DiscordRichPresence {
             }
             GameSource.AMAZON -> AmazonService.getAmazonGameByAppId(gameId)?.let {
                 listOf(it.artUrl, it.heroUrl)
+            }
+            GameSource.EA, GameSource.UBISOFT -> StoreGames.game(gameId)?.let {
+                listOf(it.iconUrl, it.coverUrl, it.heroUrl)
             }
             GameSource.CUSTOM_GAME -> null
         }

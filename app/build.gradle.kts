@@ -50,6 +50,15 @@ android {
     // https://developer.android.com/ndk/downloads
     ndkVersion = "27.3.13750724"
 
+    // build libsnappyjava.so from source: the maven jar's prebuilt is 4 KB-aligned, 64-bit libs need 16 KB.
+    // System.loadLibrary finds it because PluviaApp sets org.xerial.snappy.use.systemlib=true on device.
+    externalNativeBuild {
+        cmake {
+            path = file("../snappy-java/upstream/android/CMakeLists.txt")
+            version = "3.22.1"
+        }
+    }
+
     signingConfigs {
         create("pluvia") {
             if (keystoreProperties != null) {
@@ -70,8 +79,8 @@ android {
         buildConfigField("boolean", "XR_BUILD", "false")
         buildConfigField("boolean", "MODERN_XR", "false")
 
-        versionCode = 24
-        versionName = "1.3.0"
+        versionCode = 28
+        versionName = "1.4.2-prerelease"
 
         buildConfigField("boolean", "GOLD", "false")
         fun secret(name: String) =
@@ -79,6 +88,7 @@ android {
 
         buildConfigField("String", "POSTHOG_API_KEY", "\"${secret("POSTHOG_API_KEY")}\"")
         buildConfigField("String", "POSTHOG_HOST",  "\"${secret("POSTHOG_HOST")}\"")
+        buildConfigField("String", "REVENUECAT_API_KEY", "\"${secret("REVENUECAT_API_KEY").ifEmpty { "goog_iCoffJTvTFYjqalcgCdtXDErPQa" }}\"")
         buildConfigField("String", "STEAMGRIDDB_API_KEY", "\"${secret("STEAMGRIDDB_API_KEY")}\"")
         buildConfigField("String", "CLOUD_PROJECT_NUMBER", "\"${secret("CLOUD_PROJECT_NUMBER")}\"")
 
@@ -113,6 +123,7 @@ android {
             "ro",      // Română
             "pl",      // Polish
             "ru",      // Russian
+            "tr",      // Turkish
             "ko",      // Korean
             "ja",      // Japanese
             // TODO: Add more languages here using the ISO 639-1 locale code with regional qualifiers (e.g., "pt-rPT" for European Portuguese)
@@ -137,14 +148,12 @@ android {
             targetSdk = 28
             ndk.abiFilters += listOf("arm64-v8a", "armeabi-v7a")
             buildConfigField("boolean", "MODERN_ANDROID", "false")
-            buildConfigField("String", "PRELOAD_BIONIC_SO", "\"libredirect-bionic.so\"")
         }
         create("legacyXr") {
             dimension = "androidApi"
             targetSdk = 28
             ndk.abiFilters += listOf("arm64-v8a", "armeabi-v7a")
             buildConfigField("boolean", "MODERN_ANDROID", "false")
-            buildConfigField("String", "PRELOAD_BIONIC_SO", "\"libredirect-bionic.so\"")
             buildConfigField("boolean", "XR_BUILD", "true")
             manifestPlaceholders["screenOrientation"] = "landscape"
         }
@@ -154,7 +163,6 @@ android {
             targetSdk = 36
             ndk.abiFilters += listOf("arm64-v8a")
             buildConfigField("boolean", "MODERN_ANDROID", "true")
-            buildConfigField("String", "PRELOAD_BIONIC_SO", "\"libredirect-bionic-wx.so\"")
         }
         create("modernXr") {
             dimension = "androidApi"
@@ -162,7 +170,6 @@ android {
             targetSdk = 36
             ndk.abiFilters += listOf("arm64-v8a")
             buildConfigField("boolean", "MODERN_ANDROID", "true")
-            buildConfigField("String", "PRELOAD_BIONIC_SO", "\"libredirect-bionic-wx.so\"")
             buildConfigField("boolean", "XR_BUILD", "true")
             buildConfigField("boolean", "MODERN_XR", "true")
             buildConfigField("String", "META_APP_ID", "\"$metaAppId\"")
@@ -240,8 +247,15 @@ android {
         unitTests {
             isIncludeAndroidResources = true
             all {
-                it.maxHeapSize = "4g"
+                // two 3 GB test JVMs on the 4-core / 16 GB CI runner; the Gradle daemon may grow to 8 GB
+                // (gradle.properties) but has finished compiling by the time the tests run
+                it.maxParallelForks = 2
+                it.maxHeapSize = "3g"
                 it.testLogging { events("started", "failed") }
+                // downloads and installs every manifest.json entry; run with -PmanifestTests
+                if (!project.hasProperty("manifestTests")) {
+                    it.exclude("**/ManifestIdCorrelationTest*")
+                }
             }
         }
     }
@@ -438,6 +452,7 @@ dependencies {
 
     // Chrome Custom Tabs for GOG OAuth
     implementation("androidx.browser:browser:1.8.0")
+    implementation("com.revenuecat.purchases:purchases:10.15.1")
     implementation("androidx.documentfile:documentfile:1.0.1")
 
     // JavaSteam
@@ -471,9 +486,18 @@ dependencies {
     implementation(libs.xz)
     implementation(libs.jzlib)
 
+    // leveldb for html5 save sync. pure-java iq80 over leveldbjni (no arm64 natives) because we need a
+    // custom Java comparator (idb_cmp1). VENDORED fork, see iq80-leveldb/NOTICE.md.
+    implementation(project(":iq80-leveldb"))
+    implementation(project(":snappy-java"))
+    // host-test only: desktop natives stripped from the shipped :snappy-java artifact. Robolectric needs
+    // them because PluviaApp skips use.systemlib off-device.
+    testImplementation(project(path = ":snappy-java", configuration = "desktopNatives"))
+
     // Jetpack Compose
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.bundles.compose)
+    implementation(libs.haze)
     implementation(libs.landscapist.coil)
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.exoplayer.hls)
@@ -483,7 +507,10 @@ dependencies {
     // Support
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
+    implementation(libs.androidx.webkit)
+    implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.apng)
+    implementation(libs.brotli.dec)
     implementation(libs.datastore.preferences)
     implementation(libs.jetbrains.kotlinx.json)
     implementation(libs.kotlin.coroutines)
@@ -522,6 +549,7 @@ dependencies {
     testImplementation(libs.zstd.jni)
     testImplementation(libs.orgJson)
     testImplementation(libs.mockwebserver)
+    testImplementation(libs.rhino) // JVM JS engine -- executes pure shims (path.js, require-dispatcher.js) in tests
 
     // Add PostHog Android SDK dependency
     implementation("com.posthog:posthog-android:3.8.0")

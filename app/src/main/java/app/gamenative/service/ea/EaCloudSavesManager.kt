@@ -3,6 +3,7 @@ package app.gamenative.service.ea
 import android.content.Context
 import android.os.SystemClock
 import android.util.Base64
+import app.gamenative.utils.CloudSaveBackupManager
 import com.winlator.container.Container
 import java.io.File
 import java.math.BigInteger
@@ -215,6 +216,18 @@ object EaCloudSavesManager {
                 return PullResult.Failed("mass_delete_guard")
             }
 
+            val overwrites = plan.download.any { name ->
+                view.entries[name]?.let { EaCloudSaveConfig.toFile(it.localName, driveC) }?.isFile == true
+            }
+            if (plan.removeLocal.isNotEmpty() || overwrites) {
+                CloudSaveBackupManager.backup(
+                    context,
+                    CloudSaveBackupManager.PROVIDER_EA,
+                    steamAppId.toString(),
+                    listOf(CloudSaveBackupManager.BackupRoot("driveC", driveC, local.values.map { it.file })),
+                )
+            }
+
             val probe = FormatProbe()
             val downloads = LinkedHashMap<String, Download>()
             val tmpDir = File(container.rootDir, ".ea_cloud/tmp")
@@ -406,7 +419,7 @@ object EaCloudSavesManager {
     private fun describe(e: Throwable): String = if (e is EaCloudSyncException) e.message.orEmpty() else e.javaClass.simpleName
 
     private fun contentIds(gameDir: File): List<String> =
-        File(gameDir, "__Installer/installerdata.xml").takeIf { it.exists() }
+        EaInstallerData.file(gameDir)
             ?.let { f -> runCatching { f.readText() }.getOrNull() }
             ?.let { EaLaunchSession.parseContentIds(it) }
             .orEmpty()

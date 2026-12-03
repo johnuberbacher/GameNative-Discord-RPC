@@ -147,6 +147,47 @@ class KeyValueUtilsTest {
         assertEquals(PathType.GameInstall, patterns[0].uploadRoot)
     }
 
+    @Test
+    fun siblingsAreSplitOnSpacesCommasAndSemicolons() {
+        val kvString = """
+            "appinfo"
+            {
+                "appid"     "2210"
+                "ufs"
+                {
+                    "savefiles"
+                    {
+                        "1"
+                        {
+                            "root"      "gameinstall"
+                            "path"      "q4base/savegames"
+                            "pattern"   "*.save"
+                            "siblings"  "txt;tga"
+                        }
+                        "2"
+                        {
+                            "root"      "gameinstall"
+                            "path"      "other"
+                            "pattern"   "*.sav"
+                            "siblings"  "png, meta ;json"
+                        }
+                        "3"
+                        {
+                            "root"      "gameinstall"
+                            "path"      "q4base"
+                            "pattern"   "Quake4Config.cfg"
+                        }
+                    }
+                }
+            }
+        """.trimIndent()
+        val patterns = KeyValue.loadFromString(kvString)!!.generateSteamApp().ufs.saveFilePatterns
+
+        assertEquals(listOf("txt", "tga"), patterns[0].siblings)
+        assertEquals(listOf("png", "meta", "json"), patterns[1].siblings)
+        assertEquals(emptyList<String>(), patterns[2].siblings)
+    }
+
     /**
      * A Windows rootoverride whose addpath has a trailing slash should not produce a double
      * separator (e.g. "MyGame/" + "saves" → "MyGame/saves", not "MyGame//saves").
@@ -1215,5 +1256,62 @@ class KeyValueUtilsTest {
         assertEquals("extended.vdf", app(""" "config" { "installscript" "" } "extended" { "installscript" "extended.vdf" } """).installScript)
         assertEquals("common.vdf", app(""" "common" { "extended" { "installscript" "common.vdf" } } """).installScript)
         assertEquals("", app(""" "common" { "name" "x" } """).installScript)
+    }
+
+    @Test
+    fun psychonautsPlatformsAllIsIncluded() {
+        val kvString = """
+            "appinfo"
+            {
+                "appid"     "3830"
+                "ufs"
+                {
+                    "savefiles"
+                    {
+                        "1"
+                        {
+                            "root"      "gameinstall"
+                            "path"      "profiles/profile 1"
+                            "pattern"   "*"
+                            "platforms"
+                            {
+                                "1"     "all"
+                            }
+                        }
+                    }
+                }
+            }
+        """.trimIndent()
+        val patterns = KeyValue.loadFromString(kvString)!!.generateSteamApp().ufs.saveFilePatterns
+        assertEquals(1, patterns.size)
+        assertEquals(PathType.GameInstall, patterns[0].root)
+        assertEquals("profiles/profile 1", patterns[0].path)
+    }
+
+    @Test
+    fun trailingDotSegmentIsStrippedFromSavePath() {
+        val kvString = """
+            "appinfo"
+            {
+                "appid"     "282800"
+                "ufs"
+                {
+                    "savefiles"
+                    {
+                        "0"
+                        {
+                            "root"      "gameinstall"
+                            "path"      "save/{64BitSteamID}/."
+                            "pattern"   "*.ojs"
+                            "recursive" "1"
+                        }
+                    }
+                }
+            }
+        """.trimIndent()
+        val patterns = KeyValue.loadFromString(kvString)!!.generateSteamApp().ufs.saveFilePatterns
+        assertEquals(1, patterns.size)
+        assertEquals("save/{64BitSteamID}", patterns[0].path)
+        assertEquals("save/{64BitSteamID}", patterns[0].uploadPath)
     }
 }

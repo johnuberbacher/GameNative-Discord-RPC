@@ -28,8 +28,12 @@ import java.util.Date
 import java.util.Locale
 import timber.log.Timber
 
-// Bumping re-parses the whole SteamApp row from PICS on next login and also triggers the root-override cloud requery.
-const val CURRENT_UFS_PARSE_VERSION = 8
+// Bumping re-parses the whole SteamApp row from PICS on next login.
+const val CURRENT_UFS_PARSE_VERSION = 11
+
+// Last version that changed how save paths resolve. Rows parsed before it also get the root-override
+// cloud requery; raise it together with CURRENT_UFS_PARSE_VERSION only for such a change.
+const val UFS_PATH_LOGIC_PARSE_VERSION = 10
 
 /**
  * Extension functions relating to [KeyValue] as the receiver type.
@@ -183,6 +187,7 @@ fun KeyValue.generateSteamApp(): SteamApp {
                     configArch = OSArch.from(it["config"]["osarch"].value),
                     arguments = it["arguments"].value.orEmpty(),
                     option = it.name?.toIntOrNull() ?: -1,
+                    betaKey = it["config"]["betakey"].value.orEmpty(),
                 )
             },
             steamControllerTemplateIndex = this["config"]["steamcontrollertemplateindex"].asInteger(),
@@ -223,14 +228,14 @@ fun KeyValue.generateSteamApp(): SteamApp {
                 maxNumFiles = this["ufs"]["maxnumfiles"].asInteger(),
                 saveFilePatterns = this["ufs"]["savefiles"].children.mapNotNull { saveFile ->
                     val platforms = saveFile["platforms"].children.map { it.value?.lowercase() }
-                    if (platforms.isNotEmpty() && "windows" !in platforms) return@mapNotNull null
+                    if (platforms.isNotEmpty() && "windows" !in platforms && "all" !in platforms) return@mapNotNull null
 
                     val originalRoot = PathType.from(saveFile["root"].value)
                     // Treat "." and "/" as empty: both mean "root of this path type" with no
                     // subdirectory. Keeping the literal value causes addpath joins to produce
                     // "MyGame/." or "MyGame/" and stores uploadPath = "." or "/" which breaks
                     // cloud key lookups in SteamAutoCloud (e.g. Danganronpa 2 uses path="/").
-                    val originalPath = saveFile["path"].value.orEmpty().let { if (it == "." || it == "/") "" else it }
+                    val originalPath = saveFile["path"].value.orEmpty().let { if (it == "." || it == "/") "" else it.removeSuffix("/.") }
                     val rootRemap = rootOverrides.find { it.fromRoot == originalRoot }
 
                     SaveFilePattern(
@@ -257,6 +262,8 @@ fun KeyValue.generateSteamApp(): SteamApp {
                         recursive = saveFile["recursive"].asInteger(0),
                         uploadRoot = originalRoot,
                         uploadPath = originalPath,
+                        // Steam splits this list on spaces, commas and semicolons (Quake 4: "txt;tga").
+                        siblings = saveFile["siblings"].value.orEmpty().split(' ', ',', ';').filter { it.isNotEmpty() },
                     )
                 },
             )
